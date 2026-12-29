@@ -109,3 +109,7 @@ Graba solo contenido que tengas derecho a grabar y avisa a los participantes ant
 ## Contribuir
 
 Los reportes de errores y las propuestas son bienvenidos en [Issues](https://github.com/fieramono/GrabadorAudioMacOS/issues). Incluye tu versión de macOS, el formato y la fuente que usaste.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Luis Navarro
