@@ -195,6 +195,12 @@ import SwiftUI
         _ = grabador?.cerrar(fin: CMClockGetTime(CMClockGetHostTimeClock()))
     }
 
+    func estaGrabando(_ u: URL) -> Bool { grabador?.usa(u) ?? false }
+
+    func actualizarResumen(de u: URL, segundos: Double) {
+        if u == ultimo { resumen = Self.reloj(Int(segundos.rounded())) }
+    }
+
     func elegirCarpeta() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true
@@ -249,6 +255,7 @@ struct Medidor: View {
 struct Ventana: View {
     @ObservedObject var m = Modelo.shared
     @State private var apps = appsAbiertas()
+    @Environment(\.openWindow) private var abrirVentana
 
     var body: some View {
         VStack(spacing: 0) {
@@ -313,8 +320,8 @@ struct Ventana: View {
         }
         .frame(width: 440)
         .fixedSize()
-        .onAppear { NSApp.setActivationPolicy(.regular); NSApp.activate() }
-        .onDisappear { NSApp.setActivationPolicy(.accessory) } // queda solo en la barra de menú
+        .onAppear { Presencia.abrir("principal") }
+        .onDisappear { Presencia.cerrar("principal") } // queda solo en la barra de menú
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             apps = appsAbiertas()
             if !m.activo, !m.fuente.isEmpty, !apps.contains(where: { $0.id == m.fuente }) { m.fuente = "" }
@@ -354,8 +361,11 @@ struct Ventana: View {
                     }
                     Spacer()
                     Button("Mostrar en Finder") { m.mostrarUltimo() }
+                    Button("Editar") { Editor.shared.abrir(u); abrirVentana(id: "editor") }
                 }
             }
+            Button("Editar otra grabación…") { if Editor.shared.elegir() { abrirVentana(id: "editor") } }
+                .buttonStyle(.link)
         case .iniciando:
             HStack { ProgressView().controlSize(.small); Text("Iniciando…"); Spacer(); Button("Cancelar") { m.cancelar() } }
         case .grabando, .terminando:
@@ -393,8 +403,21 @@ struct Menu_: View {
         Divider()
         Button("Mostrar opciones") { mostrar() }
         Button("Mostrar última grabación") { m.mostrarUltimo() }.disabled(m.ultimo == nil)
+        Button("Editar última grabación") {
+            if let u = m.ultimo { Editor.shared.abrir(u); mostrarEditor() }
+        }.disabled(m.ultimo == nil || m.activo)
+        Button("Editar otra grabación…") {
+            NSApp.activate()
+            if Editor.shared.elegir() { mostrarEditor() }
+        }
         Divider()
         Button("Salir de Grabador") { NSApp.terminate(nil) }
+    }
+
+    private func mostrarEditor() {
+        NSApp.setActivationPolicy(.regular)
+        abrir(id: "editor")
+        NSApp.activate()
     }
 
     private func mostrar() {
@@ -420,6 +443,7 @@ final class Delegado: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
         Modelo.shared.cerrarAntesDeSalir()
+        Editor.shared.cerrarAntesDeSalir()
         return .terminateNow
     }
 }
@@ -430,6 +454,10 @@ final class Delegado: NSObject, NSApplicationDelegate {
         Window("Grabador", id: "principal") { Ventana() }
             .windowResizability(.contentSize)
             .defaultLaunchBehavior(.presented)
+            .restorationBehavior(.disabled)
+        Window("Editor", id: "editor") { VentanaEditor() }
+            .windowResizability(.contentSize)
+            .defaultLaunchBehavior(.suppressed)
             .restorationBehavior(.disabled)
         MenuBarExtra { Menu_() } label: { Etiqueta() }
     }

@@ -176,6 +176,10 @@ final class Grabador: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         }
     }
 
+    func usa(_ u: URL) -> Bool {
+        cola.sync { urls.contains { $0.resolvingSymlinksInPath().path == u.resolvingSymlinksInPath().path } }
+    }
+
     func descartar() {
         cola.sync {
             archivo?.close()

@@ -7,7 +7,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/Grabador.app/Contents/"{MacOS,Resources}
 C="$T/Grabador.app/Contents"
 swift icono.swift "$T/Icono.iconset" & I=$!
-swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos15.0 Motor.swift App.swift -o "$C/MacOS/Grabador"
+swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos15.0 Motor.swift Edicion.swift Editor.swift App.swift -o "$C/MacOS/Grabador"
 wait $I
 iconutil -c icns "$T/Icono.iconset" -o "$C/Resources/Icono.icns"
 cat > "$C/Info.plist" <<'P'
@@ -19,8 +19,8 @@ cat > "$C/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>Grabador</string>
 <key>CFBundleIconFile</key><string>Icono</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>CFBundleDevelopmentRegion</key><string>es</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
