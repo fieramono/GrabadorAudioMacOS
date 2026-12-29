@@ -1,0 +1,111 @@
+# Grabador de audio para macOS
+
+Graba en alta calidad lo que suena en tu Mac: todo el sistema o una sola app. No necesita drivers de audio virtuales como BlackHole ni cambiar tu salida de sonido.
+
+El repositorio incluye dos herramientas independientes:
+
+- **Grabador.app**: una app con ventana de opciones y controles en la barra de menú.
+- **grabar**: un comando para la terminal.
+
+*English: a small native macOS app and command-line tool that record system audio to WAV, FLAC, CAF or M4A using ScreenCaptureKit, with no virtual audio driver. The interface is in Spanish.*
+
+## Qué puede hacer la app
+
+- Grabar todo el sistema o solo una app abierta.
+- Guardar en estéreo a 48 kHz en cuatro formatos.
+- Detenerse sola tras un tiempo fijo, o grabar hasta que tú la detengas.
+- Seguir grabando con la ventana cerrada, con el tiempo visible en la barra de menú.
+- Evitar que la Mac se duerma por inactividad mientras graba.
+- Elegir nombre y carpeta sin sobrescribir nunca un archivo existente.
+
+| Formato | Calidad | Cuándo usarlo |
+|---|---|---|
+| WAV | 24 bits, sin pérdida | Máxima compatibilidad |
+| FLAC | 24 bits, sin pérdida | Misma calidad con menos peso |
+| CAF | 32 bits flotante, sin pérdida | Para editar después |
+| M4A | AAC a 256 kbps, con pérdida | Para compartir |
+
+## Requisitos
+
+- macOS 15 o posterior.
+- Mac con Apple Silicon para la app.
+- Xcode 16 o posterior para compilar. El desarrollo y las pruebas se hicieron con Xcode 26 en macOS 26.
+
+No hay una versión ya compilada para descargar: se compila desde el código.
+
+## Instalar la app
+
+```bash
+git clone https://github.com/fieramono/GrabadorAudioMacOS.git
+cd GrabadorAudioMacOS
+./GrabadorApp/compilar.sh
+mv Grabador.app /Applications/
+open /Applications/Grabador.app
+```
+
+### Dar el permiso
+
+La primera vez que pulses **Grabar**, macOS pedirá permiso:
+
+1. Abre **Ajustes del Sistema > Privacidad y seguridad > Grabación de pantalla y audio del sistema**.
+2. Activa **Grabador**.
+3. Vuelve a la app y pulsa **Reabrir Grabador**.
+
+macOS agrupa el audio del sistema con la grabación de pantalla, y por eso el permiso se llama así. La app descarta el video, solo guarda audio y no se conecta a internet.
+
+## Usar la app
+
+1. Elige la fuente, el formato, la duración, el nombre y la carpeta. Si dejas el nombre vacío, usa la fecha y la hora.
+2. Pulsa **Grabar**.
+3. Para terminar, pulsa **Detener** en la ventana o **Detener y guardar** en la barra de menú.
+
+## Usar el comando de terminal
+
+Compílalo desde la carpeta del repositorio:
+
+```bash
+swiftc -O -swift-version 5 grabar.swift -o grabar
+```
+
+Ejemplos:
+
+```bash
+./grabar                              # ~/Music/Grabacion <fecha>.wav, hasta Ctrl+C
+./grabar ~/Desktop/cancion.flac       # elige nombre y formato
+./grabar ~/Desktop/cancion.wav -t 60  # se detiene a los 60 segundos
+```
+
+Admite `.wav`, `.flac` y `.caf`, y siempre graba todo el sistema. El permiso de macOS se le da a la app de terminal desde la que lo ejecutes.
+
+## Limitaciones
+
+- No graba el micrófono. En una llamada solo quedan las voces de los demás.
+- Guardar en un formato sin pérdida no mejora una fuente comprimida, como un video de internet.
+- En la app, un WAV de más de 4 horas se divide en varios archivos, por el límite de 4 GB del formato. El comando no lo divide: para grabaciones largas usa FLAC.
+- Cerrar la tapa de la Mac puede interrumpir la grabación.
+
+## Problemas comunes
+
+**La grabación solo tiene silencio.** Comprueba que algo estuviera sonando y que la fuente elegida sea la app correcta.
+
+**macOS vuelve a pedir el permiso después de recompilar.** Si no tienes un certificado *Apple Development*, la app se firma de forma local y macOS puede tratar cada compilación como una app nueva. Si Grabador ya aparece activado en Ajustes pero no funciona, quítalo de la lista y vuelve a agregarlo.
+
+**La captura no arranca.** Evita iniciar varias grabaciones a la vez y vuelve a intentarlo.
+
+## Estructura del código
+
+| Archivo | Contenido |
+|---|---|
+| `GrabadorApp/App.swift` | Interfaz en SwiftUI y control de la grabación |
+| `GrabadorApp/Motor.swift` | Escritura del audio, límites y división en partes |
+| `GrabadorApp/icono.swift` | Genera el ícono de la app |
+| `GrabadorApp/compilar.sh` | Compila, empaqueta y firma `Grabador.app` |
+| `grabar.swift` | Comando de terminal, en un solo archivo |
+
+## Uso responsable
+
+Graba solo contenido que tengas derecho a grabar y avisa a los participantes antes de grabar una llamada. En muchos lugares es obligatorio.
+
+## Contribuir
+
+Los reportes de errores y las propuestas son bienvenidos en [Issues](https://github.com/fieramono/GrabadorAudioMacOS/issues). Incluye tu versión de macOS, el formato y la fuente que usaste.
