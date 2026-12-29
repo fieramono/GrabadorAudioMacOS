@@ -2,7 +2,10 @@ import AVFoundation
 import ScreenCaptureKit
 import SwiftUI
 
-@MainActor final class Nivel: ObservableObject { @Published var valor = 0.0 }
+@MainActor final class Nivel: ObservableObject {
+    @Published var valor = 0.0
+    @Published var saturado = false
+}
 
 @MainActor final class Modelo: ObservableObject {
     static let shared = Modelo()
@@ -31,6 +34,7 @@ import SwiftUI
     private var comienzo = Date()
     private var limite: Double?
     private var intento = 0
+    private var ultimaSaturacion = Date.distantPast
     private var actividad: NSObjectProtocol?
 
     var limiteElegido: Double? {
@@ -128,7 +132,7 @@ import SwiftUI
             estado = .grabando
             actividad = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Grabando audio")
-            let t = Timer(timeInterval: 0.1, repeats: true) { _ in
+            let t = Timer(timeInterval: 0.05, repeats: true) { _ in
                 MainActor.assumeIsolated { Modelo.shared.pulso() }
             }
             RunLoop.main.add(t, forMode: .common)
@@ -155,7 +159,11 @@ import SwiftUI
         guard estado == .grabando, let grabador else { return }
         let p = Double(grabador.leerPico())
         let db = p > 0 ? 20 * log10(p) : -60
-        nivel.valor = max(max(0, min(1, (db + 60) / 60)), nivel.valor - 0.06)
+        nivel.valor = max(max(0, min(1, (db + 60) / 60)), nivel.valor - 0.03)
+        // Menos de 0.1 dB por debajo del máximo digital.
+        if p >= 0.99 { ultimaSaturacion = Date() }
+        let saturado = Date().timeIntervalSince(ultimaSaturacion) < 0.4
+        if nivel.saturado != saturado { nivel.saturado = saturado }
         let t = Date().timeIntervalSince(comienzo)
         if Int(t) != segundos { segundos = Int(t) }
         // Respaldo por si la fuente no envía audio y el motor no llega al límite.
@@ -182,6 +190,7 @@ import SwiftUI
         if let actividad { ProcessInfo.processInfo.endActivity(actividad) }
         actividad = nil
         nivel.valor = 0
+        nivel.saturado = false
         ultimo = r.urls.first
         resumen = "\(Self.reloj(Int(r.segundos.rounded())))"
             + (r.urls.count > 1 ? " en \(r.urls.count) archivos" : "")
@@ -235,26 +244,10 @@ func appsAbiertas() -> [AppAbierta] {
     }.sorted { $0.nombre.localizedStandardCompare($1.nombre) == .orderedAscending }
 }
 
-struct Medidor: View {
-    @ObservedObject var nivel: Nivel
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(nivel.valor > 0.97 ? Color.red : .green)
-                    .frame(width: g.size.width * nivel.valor)
-            }
-        }
-        .frame(height: 6)
-        .animation(.linear(duration: 0.1), value: nivel.valor)
-        .accessibilityLabel("Nivel de audio")
-        .accessibilityValue("\(Int(nivel.valor * 100)) %")
-    }
-}
-
 struct Ventana: View {
     @ObservedObject var m = Modelo.shared
     @State private var apps = appsAbiertas()
+    @State private var visible = false
     @Environment(\.openWindow) private var abrirVentana
 
     var body: some View {
@@ -320,8 +313,8 @@ struct Ventana: View {
         }
         .frame(width: 440)
         .fixedSize()
-        .onAppear { Presencia.abrir("principal") }
-        .onDisappear { Presencia.cerrar("principal") } // queda solo en la barra de menú
+        .onAppear { visible = true; Presencia.abrir("principal") }
+        .onDisappear { visible = false; Presencia.cerrar("principal") } // queda solo en la barra de menú
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             apps = appsAbiertas()
             if !m.activo, !m.fuente.isEmpty, !apps.contains(where: { $0.id == m.fuente }) { m.fuente = "" }
@@ -374,7 +367,8 @@ struct Ventana: View {
                 Spacer()
                 if let r = m.restante { Text(r).foregroundStyle(.secondary).monospacedDigit() }
             }
-            Medidor(nivel: m.nivel)
+            // Al cerrar la ventana SwiftUI conserva la vista: hay que quitar la animación a mano.
+            if visible { OndasDePolvo(nivel: m.nivel) }
             Button { Task { await m.detener() } } label: {
                 Label(m.estado == .terminando ? "Guardando…" : "Detener", systemImage: "stop.fill").frame(maxWidth: .infinity)
             }

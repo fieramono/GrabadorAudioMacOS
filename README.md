@@ -17,6 +17,7 @@ El repositorio incluye dos herramientas independientes:
 - Seguir grabando con la ventana cerrada, con el tiempo visible en la barra de menú.
 - Evitar que la Mac se duerma por inactividad mientras graba.
 - Elegir nombre y carpeta sin sobrescribir nunca un archivo existente al grabar.
+- Ver el volumen en vivo con ondas de partículas, que se ponen rojas si el sonido llega al máximo.
 - Recortar grabaciones y agregarles fade in y fade out, con vista previa.
 
 | Formato | Calidad | Cuándo usarlo |
@@ -116,6 +117,7 @@ Admite `.wav`, `.flac` y `.caf`, y siempre graba todo el sistema. El permiso de 
 | `GrabadorApp/Motor.swift` | Escritura del audio, límites y división en partes |
 | `GrabadorApp/Edicion.swift` | Recorte, fades, vista previa y reemplazo seguro |
 | `GrabadorApp/Editor.swift` | Ventana del editor |
+| `GrabadorApp/Particulas.swift` | Ondas de partículas de la grabación y del editor |
 | `GrabadorApp/icono.swift` | Genera el ícono de la app |
 | `GrabadorApp/compilar.sh` | Compila, empaqueta y firma `Grabador.app` |
 | `grabar.swift` | Comando de terminal, en un solo archivo |

@@ -231,7 +231,7 @@ struct Onda: View {
             let ancho = g.size.width
             let x = { (s: Double) in ed.duracion > 0 ? ancho * s / ed.duracion : 0 }
             ZStack(alignment: .topLeading) {
-                Canvas { ctx, t in dibujar(ctx, t) }
+                OndaDePolvo(picos: ed.picos, edicion: ed.edicion, cuadros: ed.cuadros, animada: ed.sonando)
                 marcador(x: x(ed.inicio), alto: g.size.height)
                 marcador(x: x(ed.fin), alto: g.size.height)
                 Rectangle().fill(.red).frame(width: 1.5, height: g.size.height).offset(x: x(cabezal.segundo) - 0.75)
@@ -264,25 +264,6 @@ struct Onda: View {
         Rectangle().fill(Color.accentColor).frame(width: 2, height: alto)
             .overlay(alignment: .top) { Capsule().fill(Color.accentColor).frame(width: 10, height: 18) }
             .frame(width: 10).offset(x: x - 5)
-    }
-
-    private func dibujar(_ ctx: GraphicsContext, _ t: CGSize) {
-        guard !ed.picos.isEmpty, ed.duracion > 0 else { return }
-        let paso = 3.0, n = Int(t.width / paso), total = ed.picos.count
-        let e = ed.edicion
-        var dentro = Path(), fuera = Path()
-        for i in 0..<n {
-            let a = i * total / n, b = max(a + 1, (i + 1) * total / n)
-            var p = Double(ed.picos[a..<min(b, total)].max() ?? 0)
-            let cuadro = Int64((Double(i) + 0.5) / Double(n) * Double(ed.cuadros))
-            let en = cuadro >= e.inicio && cuadro < e.fin
-            if en { p *= Double(e.ganancia(cuadro)) } // las barras muestran el efecto de los fades
-            let h = max(2, min(1, p) * t.height)
-            let r = CGRect(x: Double(i) * paso + 0.5, y: (t.height - h) / 2, width: 2, height: h)
-            if en { dentro.addRoundedRect(in: r, cornerSize: CGSize(width: 1, height: 1)) } else { fuera.addRect(r) }
-        }
-        ctx.fill(fuera, with: .color(.secondary.opacity(0.3)))
-        ctx.fill(dentro, with: .color(.accentColor))
     }
 }
 
