@@ -146,9 +146,8 @@ import SwiftUI
     }
 
     private func nombreArchivo() -> String {
-        let n = nombre.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        if !n.isEmpty { return n.hasPrefix(".") ? "_" + n : n }
+        let n = nombreValido(nombre)
+        if !n.isEmpty { return n }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
@@ -206,8 +205,11 @@ import SwiftUI
 
     func estaGrabando(_ u: URL) -> Bool { grabador?.usa(u) ?? false }
 
-    func actualizarResumen(de u: URL, segundos: Double) {
-        if u == ultimo { resumen = Self.reloj(Int(segundos.rounded())) }
+    /// El editor cambió el archivo: la ventana principal debe seguir mostrándolo.
+    func actualizarUltimo(de u: URL, a nuevo: URL, segundos: Double) {
+        guard u == ultimo else { return }
+        ultimo = nuevo
+        resumen = Self.reloj(Int(segundos.rounded()))
     }
 
     func elegirCarpeta() {
@@ -248,10 +250,13 @@ struct Ventana: View {
     @ObservedObject var m = Modelo.shared
     @State private var apps = appsAbiertas()
     @State private var visible = false
+    /// En segundo plano el botón de cristal pierde el rojo, y el texto blanco no se vería.
+    @Environment(\.appearsActive) private var activa
     @Environment(\.openWindow) private var abrirVentana
 
     var body: some View {
         VStack(spacing: 0) {
+            encabezado
             Form {
                 Section {
                     Picker("Fuente", selection: $m.fuente) {
@@ -284,7 +289,7 @@ struct Ventana: View {
                             .multilineTextAlignment(.trailing)
                         }
                     }
-                }
+                } header: { Text("Audio").font(.seccion) }
                 Section {
                     TextField("Nombre", text: $m.nombre, prompt: Text("Fecha y hora"))
                     LabeledContent("Guardar en") {
@@ -294,17 +299,17 @@ struct Ventana: View {
                             Button("Cambiar…") { m.elegirCarpeta() }
                         }
                     }
-                }
+                } header: { Text("Archivo").font(.seccion) }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .disabled(m.activo)
             .fixedSize(horizontal: false, vertical: true)
 
             VStack(spacing: 12) {
                 if m.faltaPermiso { permiso }
                 if let e = m.error {
-                    Label(e, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    MensajeDeError(texto: e)
                 }
                 control
             }
@@ -313,6 +318,16 @@ struct Ventana: View {
         }
         .frame(width: 440)
         .fixedSize()
+        .overlayPreferenceValue(Huecos.self) { huecos in
+            GeometryReader { g in
+                // Al cerrar la ventana SwiftUI conserva la vista: hay que quitar la animación a mano.
+                if visible, let esfera = huecos[.esfera] {
+                    PolvoViajero(nivel: m.nivel, esfera: g[esfera], panel: huecos[.ondas].map { g[$0] },
+                                 pensando: m.estado == .iniciando)
+                }
+            }
+        }
+        .ventanaDeCristal()
         .onAppear { visible = true; Presencia.abrir("principal") }
         .onDisappear { visible = false; Presencia.cerrar("principal") } // queda solo en la barra de menú
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -321,9 +336,32 @@ struct Ventana: View {
         }
     }
 
+    private var encabezado: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Grabador").font(.titulo).accessibilityAddTraits(.isHeader)
+                Text(situacion).font(.body).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            // La esfera sube a la altura de los botones de la ventana, que están al otro lado.
+            Color.clear.frame(width: 88, height: 88).hueco(.esfera).padding(.top, -26)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    private var situacion: String {
+        switch m.estado {
+        case .inactivo: "Listo para grabar"
+        case .iniciando: "Iniciando…"
+        case .grabando: "Grabando " + (apps.first { $0.id == m.fuente }?.nombre ?? "todo el sistema")
+        case .terminando: "Guardando…"
+        }
+    }
+
     private var permiso: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Falta el permiso de macOS").font(.headline)
+            Text("Falta el permiso de macOS").font(.seccion)
             Text("Activa Grabador en Grabación de pantalla y audio del sistema, y después reabre la app. Solo se guarda audio.")
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -334,45 +372,55 @@ struct Ventana: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .padding(14)
+        .tarjetaDeCristal()
     }
 
     @ViewBuilder private var control: some View {
         switch m.estado {
         case .inactivo:
             Button { m.iniciar() } label: {
-                Label("Grabar", systemImage: "record.circle").frame(maxWidth: .infinity)
+                Label("Grabar", systemImage: "record.circle").font(.seccion).foregroundStyle(activa ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
+            .botonPrincipal().tint(.red).controlSize(.extraLarge)
             .keyboardShortcut(.defaultAction)
             if let u = m.ultimo, let r = m.resumen {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(u.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        Text(r).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(u.lastPathComponent).font(.destacado).lineLimit(1).truncationMode(.middle)
+                            .help(u.lastPathComponent)
+                        Text(r).font(.detalle).foregroundStyle(.secondary).monospacedDigit()
                     }
-                    Spacer()
-                    Button("Mostrar en Finder") { m.mostrarUltimo() }
-                    Button("Editar") { Editor.shared.abrir(u); abrirVentana(id: "editor") }
+                    HStack {
+                        Button("Editar") { Editor.shared.abrir(u); abrirVentana(id: "editor") }
+                        Button("Mostrar en Finder") { m.mostrarUltimo() }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .tarjetaDeCristal()
             }
             Button("Editar otra grabación…") { if Editor.shared.elegir() { abrirVentana(id: "editor") } }
                 .buttonStyle(.link)
         case .iniciando:
             HStack { ProgressView().controlSize(.small); Text("Iniciando…"); Spacer(); Button("Cancelar") { m.cancelar() } }
         case .grabando, .terminando:
-            HStack(alignment: .firstTextBaseline) {
-                Text(m.tiempo).font(.system(size: 34, weight: .medium).monospacedDigit())
-                Spacer()
-                if let r = m.restante { Text(r).foregroundStyle(.secondary).monospacedDigit() }
+            VStack(spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(m.tiempo).font(.cifra)
+                    Spacer()
+                    if let r = m.restante { Text(r).font(.body).foregroundStyle(.secondary).monospacedDigit() }
+                }
+                Color.clear.frame(height: 120).hueco(.ondas)
             }
-            // Al cerrar la ventana SwiftUI conserva la vista: hay que quitar la animación a mano.
-            if visible { OndasDePolvo(nivel: m.nivel) }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .tarjetaDeCristal()
             Button { Task { await m.detener() } } label: {
-                Label(m.estado == .terminando ? "Guardando…" : "Detener", systemImage: "stop.fill").frame(maxWidth: .infinity)
+                Label(m.estado == .terminando ? "Guardando…" : "Detener", systemImage: "stop.fill").font(.seccion)
+                    .foregroundStyle(m.estado == .terminando ? .secondary : .primary).frame(maxWidth: .infinity)
             }
-            .controlSize(.large).keyboardShortcut(.defaultAction).disabled(m.estado == .terminando)
+            .botonDeCristal().controlSize(.extraLarge).keyboardShortcut(.defaultAction).disabled(m.estado == .terminando)
         }
     }
 }
@@ -446,10 +494,12 @@ final class Delegado: NSObject, NSApplicationDelegate {
     @NSApplicationDelegateAdaptor(Delegado.self) var delegado
     var body: some Scene {
         Window("Grabador", id: "principal") { Ventana() }
+            .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
             .defaultLaunchBehavior(.presented)
             .restorationBehavior(.disabled)
         Window("Editor", id: "editor") { VentanaEditor() }
+            .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
             .defaultLaunchBehavior(.suppressed)
             .restorationBehavior(.disabled)

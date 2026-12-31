@@ -189,6 +189,14 @@ final class Grabador: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     }
 }
 
+/// Quita del nombre lo que macOS no admite o convertiría el archivo en oculto. Vacío si no queda nada.
+func nombreValido(_ s: String) -> String {
+    let n = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        .components(separatedBy: .controlCharacters).joined()
+    return n.hasPrefix(".") ? "_" + n : n
+}
+
 /// Primer nombre disponible: nunca se sobrescribe un archivo.
 func urlLibre(carpeta: URL, nombre: String, ext: String) -> URL {
     var u = carpeta.appendingPathComponent("\(nombre).\(ext)")

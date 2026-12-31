@@ -17,8 +17,9 @@ El repositorio incluye dos herramientas independientes:
 - Seguir grabando con la ventana cerrada, con el tiempo visible en la barra de menú.
 - Evitar que la Mac se duerma por inactividad mientras graba.
 - Elegir nombre y carpeta sin sobrescribir nunca un archivo existente al grabar.
-- Ver el volumen en vivo con ondas de partículas, que se ponen rojas si el sonido llega al máximo.
-- Recortar grabaciones y agregarles fade in y fade out, con vista previa.
+- Ver el volumen en vivo con ondas de partículas, que se ponen rojas si el sonido llega al máximo. Sus puntos salen volando de la esfera de la ventana al empezar y vuelven a ella al terminar.
+- Usar una interfaz de cristal translúcido, en modo claro y oscuro: Liquid Glass en macOS 26 y materiales translúcidos en macOS 15.
+- Recortar grabaciones, agregarles fade in y fade out con vista previa, y cambiarles el nombre.
 
 | Formato | Calidad | Cuándo usarlo |
 |---|---|---|
@@ -57,6 +58,8 @@ macOS agrupa el audio del sistema con la grabación de pantalla, y por eso el pe
 
 ## Usar la app
 
+![Ventana de cristal durante una grabación, con el tiempo y las ondas de partículas](docs/grabando.png)
+
 1. Elige la fuente, el formato, la duración, el nombre y la carpeta. Si dejas el nombre vacío, usa la fecha y la hora.
 2. Pulsa **Grabar**.
 3. Para terminar, pulsa **Detener** en la ventana o **Detener y guardar** en la barra de menú.
@@ -69,9 +72,10 @@ macOS agrupa el audio del sistema con la grabación de pantalla, y por eso el pe
 2. Arrastra los marcadores azules o escribe los tiempos de inicio y fin. También puedes mover la línea roja y pulsar **Empezar aquí** o **Terminar aquí**.
 3. Ajusta la duración del fade in y del fade out.
 4. Pulsa **Escuchar** para oír el resultado antes de guardarlo.
-5. Guarda:
-   - **Guardar como nuevo** crea un archivo con «(editado)» en el nombre, en la misma carpeta.
-   - **Reemplazar original…** pone la versión editada en su lugar y envía el original a la Papelera.
+5. Si quieres otro nombre, haz clic en el que aparece arriba y escríbelo.
+6. Pulsa **Guardar…**, o Enter en el nombre, y elige:
+   - **Crear copia nueva** deja el original intacto. Si no cambiaste el nombre, agrega «(editado)».
+   - **Reemplazar original** pone la versión editada en su lugar y envía el original a la Papelera. Si solo cambiaste el nombre, la opción es **Renombrar original** y el audio no se toca.
 
 El resultado conserva el formato y la resolución del original. WAV, FLAC y CAF no pierden calidad; M4A se vuelve a comprimir.
 
@@ -117,7 +121,8 @@ Admite `.wav`, `.flac` y `.caf`, y siempre graba todo el sistema. El permiso de 
 | `GrabadorApp/Motor.swift` | Escritura del audio, límites y división en partes |
 | `GrabadorApp/Edicion.swift` | Recorte, fades, vista previa y reemplazo seguro |
 | `GrabadorApp/Editor.swift` | Ventana del editor |
-| `GrabadorApp/Particulas.swift` | Ondas de partículas de la grabación y del editor |
+| `GrabadorApp/Particulas.swift` | Esfera, ondas de grabación y onda del editor, hechas con partículas |
+| `GrabadorApp/Estilo.swift` | Escala tipográfica y superficies de cristal |
 | `GrabadorApp/icono.swift` | Genera el ícono de la app |
 | `GrabadorApp/compilar.sh` | Compila, empaqueta y firma `Grabador.app` |
 | `grabar.swift` | Comando de terminal, en un solo archivo |

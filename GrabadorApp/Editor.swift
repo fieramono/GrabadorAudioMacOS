@@ -21,6 +21,8 @@ import UniformTypeIdentifiers
     @Published private(set) var fin = 0.0
     @Published var fadeEntrada = 0.0 { didSet { if fadeEntrada != oldValue { cambio() } } }
     @Published var fadeSalida = 0.0 { didSet { if fadeSalida != oldValue { cambio() } } }
+    /// Nombre sin extensión que tendrá el archivo al guardar; empieza siendo el actual.
+    @Published var nombre = "" { didSet { if nombre != oldValue { aviso = nil; guardado = nil; error = nil } } }
     let cabezal = Cabezal()
 
     static let minimo = 0.05 // segundos que debe durar el tramo como mínimo
@@ -38,9 +40,22 @@ import UniformTypeIdentifiers
         // El extremo final se toma exacto para no perder el último cuadro al redondear.
         return Edicion(inicio: c(inicio), fin: fin >= duracion ? cuadros : c(fin), entrada: c(fadeEntrada), salida: c(fadeSalida))
     }
-    var hayCambios: Bool {
+    var audioCambiado: Bool {
         let e = edicion
         return url != nil && (e.cuadros < cuadros || e.entrada > 0 || e.salida > 0)
+    }
+    private var nombreActual: String { url?.deletingPathExtension().lastPathComponent ?? "" }
+    var nombreCambiado: Bool { url != nil && nombre != nombreActual }
+    var hayCambios: Bool { audioCambiado || nombreCambiado }
+
+    /// Deja el nombre escrito en uno que se pueda usar; vacío vuelve al actual.
+    func revisarNombre() {
+        guard let url, nombre != nombreActual else { return }
+        var n = nombreValido(nombre)
+        let ext = "." + url.pathExtension.lowercased()
+        if n.lowercased().hasSuffix(ext) { n = nombreValido(String(n.dropLast(ext.count))) }
+        let final = n.isEmpty ? nombreActual : n
+        if nombre != final { nombre = final }
     }
     var ocupado: Bool { progreso != nil }
 
@@ -60,7 +75,7 @@ import UniformTypeIdentifiers
         guard !ocupado else { return }
         pausar()
         carga.cancelar()
-        url = nil; picos = []; cargando = false; guardado = nil; aviso = nil; error = nil
+        url = nil; nombre = ""; picos = []; cargando = false; guardado = nil; aviso = nil; error = nil
         if Modelo.shared.estaGrabando(u) {
             error = "Ese archivo se está grabando. Detén la grabación para editarlo."
             return
@@ -77,6 +92,7 @@ import UniformTypeIdentifiers
             return
         }
         url = u
+        nombre = nombreActual
         duracion = Double(cuadros) / frecuenciaArchivo
         inicio = 0; fin = duracion; fadeEntrada = 0; fadeSalida = 0
         cabezal.segundo = 0
@@ -111,7 +127,7 @@ import UniformTypeIdentifiers
         cabezal.segundo = min(cabezal.segundo, fin)
     }
     func moverCabezal(_ s: Double) { pausar(); cabezal.segundo = max(0, min(duracion, s)) }
-    func restablecer() { cambio(); inicio = 0; fin = duracion; fadeEntrada = 0; fadeSalida = 0; cabezal.segundo = 0 }
+    func restablecer() { cambio(); nombre = nombreActual; inicio = 0; fin = duracion; fadeEntrada = 0; fadeSalida = 0; cabezal.segundo = 0 }
 
     // MARK: Vista previa
 
@@ -159,13 +175,30 @@ import UniformTypeIdentifiers
     // MARK: Guardar
 
     func guardar(reemplazando: Bool) {
+        revisarNombre()
         guard let url, !ocupado, hayCambios else { return }
         pausar()
         error = nil; aviso = nil; guardado = nil
         let carpeta = url.deletingLastPathComponent(), ext = url.pathExtension
+        guard !nombreCambiado || nombre.utf8.count <= 220 else { error = "El nombre es demasiado largo. Usa uno más corto."; return }
+        // El nombre con el que queda el archivo si se reemplaza el original.
+        let destino = nombreCambiado ? carpeta.appendingPathComponent("\(nombre).\(ext)") : url
+        if reemplazando, nombreCambiado, existeOtro(destino, distintoDe: url) {
+            error = "Ya existe otro archivo llamado \(destino.lastPathComponent). Elige otro nombre."
+            return
+        }
+        if reemplazando, !audioCambiado { // solo cambia el nombre: el audio no se toca
+            do {
+                try FileManager.default.moveItem(at: url, to: destino)
+                Modelo.shared.actualizarUltimo(de: url, a: destino, segundos: duracion)
+                abrir(destino, aviso: "Ahora se llama \(destino.lastPathComponent)")
+                guardado = destino
+            } catch { self.error = "No se pudo cambiar el nombre: \(error.localizedDescription)" }
+            return
+        }
         // Se escribe aparte y se mueve al final: un fallo nunca deja un archivo a medias con el nombre bueno.
         let tmp = carpeta.appendingPathComponent(".grabador-\(UUID().uuidString).\(ext)")
-        let e = edicion, c = Cancelador()
+        let e = edicion, c = Cancelador(), soloCopia = !audioCambiado
         exportacion = c
         temporal = tmp
         progreso = 0
@@ -173,31 +206,47 @@ import UniformTypeIdentifiers
             var fallo: Error?
             var ultimo = Date.distantPast
             do {
-                try exportar(url, a: tmp, edicion: e, cancelador: c) { p in
+                if soloCopia { // sin cambios en el audio, la copia es exacta
+                    try FileManager.default.copyItem(at: url, to: tmp)
+                    if c.cancelado { throw CancellationError() }
+                } else { try exportar(url, a: tmp, edicion: e, cancelador: c) { p in
                     guard Date().timeIntervalSince(ultimo) > 0.1 else { return }
                     ultimo = Date()
                     Task { @MainActor in if Editor.shared.ocupado, !c.cancelado { Editor.shared.progreso = p } }
-                }
+                } }
             } catch { fallo = error }
             let f = fallo
-            await MainActor.run { Editor.shared.terminar(url, tmp, reemplazando, f) }
+            await MainActor.run { Editor.shared.terminar(url, tmp, reemplazando ? destino : nil, f) }
         }
     }
 
-    private func terminar(_ original: URL, _ tmp: URL, _ reemplazando: Bool, _ fallo: Error?) {
+    /// En un disco que no distingue mayúsculas, «Voz» y «voz» son el mismo archivo y sí se puede renombrar.
+    private func existeOtro(_ u: URL, distintoDe original: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: u.path) else { return false }
+        func id(_ x: URL) -> NSObjectProtocol? {
+            (try? URL(fileURLWithPath: x.path).resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier
+        }
+        guard let a = id(u), let b = id(original) else { return true }
+        return !a.isEqual(b)
+    }
+
+    /// `reemplazo` es la ubicación final si se reemplaza el original; nil crea un archivo nuevo.
+    private func terminar(_ original: URL, _ tmp: URL, _ reemplazo: URL?, _ fallo: Error?) {
         progreso = nil; exportacion = nil; temporal = nil
         do {
             if let fallo { throw fallo }
-            if reemplazando {
-                try reemplazar(original, con: tmp)
-                Modelo.shared.actualizarResumen(de: original, segundos: Double(edicion.cuadros) / frecuenciaArchivo)
-                abrir(original, aviso: "Reemplazado. El original está en la Papelera.")
-                guardado = original
+            if let reemplazo {
+                try reemplazar(original, con: tmp, como: reemplazo)
+                Modelo.shared.actualizarUltimo(de: original, a: reemplazo, segundos: Double(edicion.cuadros) / frecuenciaArchivo)
+                abrir(reemplazo, aviso: "Reemplazado. El original está en la Papelera.")
+                guardado = reemplazo
             } else {
                 let destino = urlLibre(carpeta: original.deletingLastPathComponent(),
-                                       nombre: original.deletingPathExtension().lastPathComponent + " (editado)",
+                                       nombre: nombreCambiado ? nombre : nombreActual + " (editado)",
                                        ext: original.pathExtension)
                 try FileManager.default.moveItem(at: tmp, to: destino)
+                // Con nombre propio se pasa a la copia; si no, sigue el original para sacar más recortes.
+                if nombreCambiado { abrir(destino) }
                 guardado = destino
                 aviso = "Guardado como \(destino.lastPathComponent)"
             }
@@ -255,8 +304,8 @@ struct Onda: View {
         }
         .frame(height: 140)
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.vertical, 10)
+        .tarjetaDeCristal()
         .accessibilityLabel("Forma de onda")
     }
 
@@ -293,60 +342,115 @@ struct CampoTiempo: View {
 
 struct Posicion: View {
     @ObservedObject var cabezal: Cabezal
-    var body: some View { Text(escribirTiempo(cabezal.segundo)).monospacedDigit() }
+    var body: some View { Text(escribirTiempo(cabezal.segundo)).font(.posicion).fixedSize() }
 }
 
 struct VentanaEditor: View {
     @ObservedObject var ed = Editor.shared
-    @State private var confirmar = false
+    @State private var preguntar = false
+    @State private var renombrando = false
+    @FocusState private var nombreEnfocado: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ed.url?.lastPathComponent ?? "Ninguna grabación abierta")
-                        .font(.headline).lineLimit(1).truncationMode(.middle)
+                    if ed.url == nil {
+                        Text("Ninguna grabación abierta").font(.titulo).accessibilityAddTraits(.isHeader)
+                    } else { titulo.disabled(ed.ocupado) }
                     if ed.url != nil {
                         Text("Dura \(escribirTiempo(ed.duracion)) · quedará en \(escribirTiempo(ed.fin - ed.inicio))")
-                            .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                            .font(.body).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
                 Spacer()
                 if ed.cargando { ProgressView().controlSize(.small) }
-                Button("Abrir…") { _ = ed.elegir() }.disabled(ed.ocupado)
+                Button("Abrir…") { _ = ed.elegir() }.botonDeCristal().controlSize(.large).disabled(ed.ocupado)
             }
             if ed.url != nil {
                 Onda(ed: ed, cabezal: ed.cabezal)
                 controles.disabled(ed.ocupado)
                 if ed.comprimido {
                     Text("M4A se vuelve a comprimir al guardar, con una pérdida de calidad pequeña.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.detalle).foregroundStyle(.secondary)
                 }
             }
             if let e = ed.error {
-                Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                MensajeDeError(texto: e)
             }
-            if ed.url != nil { Divider(); pie }
+            if ed.url != nil { Divider(); pie.controlSize(.large) }
         }
-        .padding(20)
-        .frame(minWidth: 620, idealWidth: 720, maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 20)
+        .frame(minWidth: 660, idealWidth: 720, maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
+        .ventanaDeCristal()
         .onAppear { Presencia.abrir("editor") }
-        .onDisappear { ed.pausar(); Presencia.cerrar("editor") }
-        .confirmationDialog("¿Reemplazar \(ed.url?.lastPathComponent ?? "")?", isPresented: $confirmar) {
-            Button("Reemplazar") { ed.guardar(reemplazando: true) }
+        .onDisappear { renombrando = false; ed.pausar(); Presencia.cerrar("editor") }
+        .onChange(of: ed.url) { renombrando = false }
+        .confirmationDialog(ed.audioCambiado ? "¿Reemplazar el original o crear una copia?" : "¿Renombrar el original o crear una copia?",
+                            isPresented: $preguntar) {
+            Button("Crear copia nueva") { ed.guardar(reemplazando: false) }.keyboardShortcut(.defaultAction)
+            Button(ed.audioCambiado ? "Reemplazar original" : "Renombrar original") { ed.guardar(reemplazando: true) }
             Button("Cancelar", role: .cancel) {}
-        } message: { Text("La versión editada ocupará su lugar y el original irá a la Papelera.") }
+        } message: { Text(explicacion) }
+    }
+
+    private var ext: String { ed.url.map { "." + $0.pathExtension } ?? "" }
+
+    private var explicacion: String {
+        let actual = ed.url?.lastPathComponent ?? "", nuevo = ed.nombre + ext
+        return switch (ed.audioCambiado, ed.nombreCambiado) {
+        case (true, true): "La versión editada se llamará «\(nuevo)». Si reemplazas, «\(actual)» irá a la Papelera."
+        case (true, false): "Si reemplazas, la versión editada ocupará el lugar de «\(actual)» y el original irá a la Papelera."
+        default: "«\(actual)» pasará a llamarse «\(nuevo)», o quedará igual junto a una copia con ese nombre."
+        }
+    }
+
+    private func guardar() {
+        ed.revisarNombre()
+        renombrando = false
+        if ed.hayCambios { preguntar = true }
+    }
+
+    @ViewBuilder private var titulo: some View {
+        if renombrando {
+            HStack(spacing: 2) {
+                TextField("Nombre del archivo", text: $ed.nombre)
+                    .textFieldStyle(.plain).focused($nombreEnfocado)
+                    .onSubmit(guardar)
+                    .onExitCommand { ed.nombre = ""; ed.revisarNombre(); renombrando = false }
+                Text(ext).foregroundStyle(.secondary)
+            }
+            .font(.titulo)
+            .padding(.horizontal, 8)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.leading, -8)
+            .onAppear { nombreEnfocado = true }
+            .onChange(of: nombreEnfocado) { if !nombreEnfocado { ed.revisarNombre(); renombrando = false } }
+        } else {
+            Button { renombrando = true } label: {
+                HStack(spacing: 8) {
+                    Text(ed.nombre + ext).font(.titulo).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "pencil").font(.seccion).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Cambiar el nombre de \(ed.nombre + ext)")
+            .accessibilityLabel("\(ed.nombre + ext), cambiar nombre")
+        }
     }
 
     private var controles: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Button { ed.alternar() } label: {
-                    Label(ed.sonando ? "Pausar" : "Escuchar", systemImage: ed.sonando ? "pause.fill" : "play.fill").frame(width: 90)
+                    Label(ed.sonando ? "Pausar" : "Escuchar", systemImage: ed.sonando ? "pause.fill" : "play.fill").font(.destacado).frame(width: 90)
                 }
-                .keyboardShortcut(.space, modifiers: [])
+                .botonDeCristal().controlSize(.large)
+                .keyboardShortcut(renombrando ? nil : KeyboardShortcut(.space, modifiers: [])) // al escribir, espacio es espacio
                 Posicion(cabezal: ed.cabezal)
                 Spacer()
                 Button("Empezar aquí") { ed.moverInicio(ed.cabezal.segundo) }.help("Recorta todo lo anterior a la línea roja")
@@ -355,15 +459,15 @@ struct VentanaEditor: View {
             }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                 GridRow {
-                    Text("Inicio")
+                    Text("Inicio").font(.destacado)
                     CampoTiempo(titulo: "Inicio", valor: ed.inicio) { ed.moverInicio($0) }
-                    Text("Fade in").padding(.leading, 12)
+                    Text("Fade in").font(.destacado).padding(.leading, 12)
                     fade("Fade in", $ed.fadeEntrada)
                 }
                 GridRow {
-                    Text("Fin")
+                    Text("Fin").font(.destacado)
                     CampoTiempo(titulo: "Fin", valor: ed.fin) { ed.moverFin($0) }
-                    Text("Fade out").padding(.leading, 12)
+                    Text("Fade out").font(.destacado).padding(.leading, 12)
                     fade("Fade out", $ed.fadeSalida)
                 }
             }
@@ -394,9 +498,8 @@ struct VentanaEditor: View {
                     Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([g]) }
                 }
                 Spacer()
-                Button("Reemplazar original…") { confirmar = true }.disabled(!ed.hayCambios)
-                Button("Guardar como nuevo") { ed.guardar(reemplazando: false) }
-                    .buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(!ed.hayCambios)
+                Button("Guardar…") { guardar() }
+                    .botonPrincipal().keyboardShortcut("s").disabled(!ed.hayCambios)
             }
         }
     }

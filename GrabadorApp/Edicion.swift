@@ -104,13 +104,13 @@ func exportar(_ origen: URL, a destino: URL, edicion e: Edicion, cancelador: Can
 
 /// Pone `nuevo` en el lugar de `original`, que se va a la Papelera. Devuelve dónde quedó.
 @discardableResult
-func reemplazar(_ original: URL, con nuevo: URL) throws -> URL? {
+func reemplazar(_ original: URL, con nuevo: URL, como destino: URL) throws -> URL? {
     let fm = FileManager.default
     var papelera: NSURL?
     do { try fm.trashItem(at: original, resultingItemURL: &papelera) } catch {
         throw ErrorGrabador("No se pudo enviar el original a la Papelera, así que no se reemplazó. Guárdalo como nuevo.")
     }
-    do { try fm.moveItem(at: nuevo, to: original) } catch {
+    do { try fm.moveItem(at: nuevo, to: destino) } catch {
         if let p = papelera as URL? { try? fm.moveItem(at: p, to: original) }
         throw error
     }
